@@ -106,6 +106,7 @@ interface BlockTx {
 }
 interface GetBlockResult {
   transactions?: BlockTx[];
+  blockTime?: number | null;
 }
 
 interface TokenAccountsByOwner {
@@ -115,10 +116,12 @@ interface SignatureInfo {
   signature: string;
   slot: number;
   err: unknown;
+  blockTime?: number | null;
 }
 interface TxResponse {
   slot: number;
   meta: TxMeta | null;
+  blockTime?: number | null;
 }
 
 /** Run an async mapper with a bounded number of workers in flight. */
@@ -206,7 +209,9 @@ async function getAddressUsdcTransfers(
     ]);
     if (!tx) return [] as UsdcTransfer[];
     const deltas = extractUsdcDeltas(tx.meta, USDC_MINT);
-    return extractUsdcTransfers(deltas, { signature: s.signature, slot: tx.slot });
+    // Prefer the tx's own blockTime; fall back to the signature listing's.
+    const blockTime = tx.blockTime ?? s.blockTime ?? null;
+    return extractUsdcTransfers(deltas, { signature: s.signature, slot: tx.slot, blockTime });
   });
 
   const transfers = perTx
@@ -223,6 +228,8 @@ async function getAddressUsdcTransfers(
       valueUsd: toUsd(formatUsdc(t.amountRaw, t.decimals), price),
       block: t.slot, // on Solana the slot IS the block number
       slot: t.slot,
+      timestamp: t.blockTime ?? null, // unix seconds
+      time: t.blockTime ? new Date(t.blockTime * 1000).toISOString() : null,
       signature: t.signature,
     }));
 
@@ -241,11 +248,13 @@ async function getBlockUsdcTransfers(
   ]);
   if (!block) return { transfers: [], total: 0, matched: 0, provider };
 
+  // Every tx in a block shares the block's blockTime.
+  const blockTime = block.blockTime ?? null;
   const all: UsdcTransfer[] = [];
   for (const tx of block.transactions ?? []) {
     const sig = tx.transaction?.signatures?.[0];
     const deltas = extractUsdcDeltas(tx.meta, USDC_MINT);
-    all.push(...extractUsdcTransfers(deltas, { signature: sig, slot }));
+    all.push(...extractUsdcTransfers(deltas, { signature: sig, slot, blockTime }));
   }
   const rows = addrFilter ? all.filter((t) => t.from === addrFilter || t.to === addrFilter) : all;
   const transfers = rows.map((t) => ({
@@ -257,9 +266,42 @@ async function getBlockUsdcTransfers(
     price: price,
     valueUsd: toUsd(formatUsdc(t.amountRaw, t.decimals), price),
     block: t.slot ?? slot, // on Solana the slot IS the block number
+    timestamp: t.blockTime ?? null, // unix seconds
+    time: t.blockTime ? new Date(t.blockTime * 1000).toISOString() : null,
     signature: t.signature,
   }));
   return { transfers, total: all.length, matched: rows.length, provider };
+}
+
+/** Fetch one transaction by signature (hash) and return its USDC transfers. */
+async function getTxUsdcTransfers(
+  signature: string,
+): Promise<{ transfers: unknown[]; found: boolean; provider: string }> {
+  const price = await getUsdcPrice();
+  const { result: tx, provider } = await client.call<TxResponse | null>("getTransaction", [
+    signature,
+    { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 },
+  ]);
+  if (!tx) return { transfers: [], found: false, provider };
+
+  const blockTime = tx.blockTime ?? null;
+  const deltas = extractUsdcDeltas(tx.meta, USDC_MINT);
+  const rows = extractUsdcTransfers(deltas, { signature, slot: tx.slot, blockTime });
+  const transfers = rows.map((t) => ({
+    from: t.from,
+    to: t.to,
+    amount: formatUsdc(t.amountRaw, t.decimals),
+    amountRaw: t.amountRaw.toString(),
+    unit: "USDC",
+    price: price,
+    valueUsd: toUsd(formatUsdc(t.amountRaw, t.decimals), price),
+    block: t.slot, // on Solana the slot IS the block number
+    slot: t.slot,
+    timestamp: t.blockTime ?? null, // unix seconds
+    time: t.blockTime ? new Date(t.blockTime * 1000).toISOString() : null,
+    signature: t.signature,
+  }));
+  return { transfers, found: true, provider };
 }
 
 const server = createServer(async (req, res) => {
@@ -348,6 +390,35 @@ const server = createServer(async (req, res) => {
       }
       return;
     }
+    // GET /tx/<hash>   USDC transfers in one transaction, looked up by its
+    //                  signature (transaction hash).
+    if (req.method === "GET" && req.url?.startsWith("/tx/")) {
+      const url = new URL(req.url, `http://localhost:${PORT}`);
+      const sig = url.pathname.split("/")[2] ?? "";
+      // Solana signatures are base58, ~87-88 chars; validate loosely.
+      if (sig.length < 32 || !/^[1-9A-HJ-NP-Za-km-z]+$/.test(sig)) {
+        sendJson(res, 400, { error: "Usage: GET /tx/<transactionHash>" });
+        return;
+      }
+      try {
+        const out = await getTxUsdcTransfers(sig);
+        sendJson(
+          res,
+          200,
+          {
+            signature: sig,
+            mint: USDC_MINT,
+            found: out.found,
+            matched: out.transfers.length,
+            transfers: out.transfers,
+          },
+          { "x-rpc-provider": out.provider },
+        );
+      } catch (err) {
+        sendJson(res, 502, { error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
     if (req.method !== "POST") {
       sendJson(res, 405, { error: "Use POST with a JSON-RPC body, or GET /health, GET /stats" });
       return;
@@ -399,4 +470,5 @@ server.listen(PORT, () => {
   console.error(`  GET  /stats        -> per-provider counters`);
   console.error(`  GET  /block/<slot> -> all USDC transfers (from -> to) in a block`);
   console.error(`  GET  /address/<a>  -> recent USDC transfers touching a wallet`);
+  console.error(`  GET  /tx/<hash>    -> USDC transfers in one transaction (by hash)`);
 });

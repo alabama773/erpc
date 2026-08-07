@@ -1,19 +1,25 @@
 {
   "info": {
     "name": "Solana Gateway - DEVNET (:4101)",
-    "description": "Devnet failover gateway + USDC indexer, on port 4101 (mainnet stays on 4100).\n\nStart it:\n  cd solana\n  docker compose -f docker-compose.devnet.yaml up -d --build\n\nHealth shows cluster=devnet and the devnet USDC mint.\n\n>>> TRACING THE EXAMPLE ADDRESS 5nFFCJPq...HS59 <<<\nThis wallet's activity on devnet is TWO plain SOL transfers (not USDC), so the\nUSDC /address endpoint returns empty for it (correct - it never held USDC).\nTo trace SOL / any transfer, use folder '2. Trace by RAW RPC':\n  step 1: getSignaturesForAddress  -> list the wallet's tx signatures\n  step 2: getTransaction           -> full detail of one signature (from/to/lamports)\n\nUse folder '3. USDC indexer' only when the wallet actually moved the devnet\nUSDC mint (4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU), or override the mint.",
+    "description": "Devnet failover gateway + USDC indexer on port 4101 (mainnet stays on 4100).\n\nStart it:\n  cd solana\n  docker compose -f docker-compose.devnet.yaml up -d --build\n\n/health shows cluster=devnet and the devnet USDC mint.\nAll requests were verified live against devnet (provider: solana-devnet).\n\n>>> FIND A USDC TRANSFER 3 WAYS (folder '3. Find USDC transfer') <<<\nEach transfer result carries: signature (tx hash), from, to, amount, unit,\ntimestamp (unix) + time (ISO), block.\n  - by HASH    : GET /tx/<hash>\n  - by ADDRESS : GET /address/<wallet>?limit=N\n  - by BLOCK   : GET /block/<slot>\n\nExample wallet 5nFFCJPq...HS59 has 2 real devnet USDC transfers:\n  IN  20 USDC  from H3sjyipQ...V79w   tx 2P3P7jz...RbCKW  slot 481827371\n  OUT  5 USDC  to   FEoa5Qr4...fXM    tx 4uXqnw5Z...CvoG  slot 481828815\n(plus 2 older plain SOL transfers - use folder '4. Trace raw tx' for those).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     { "key": "solana", "value": "http://localhost:4101", "type": "string" },
     { "key": "dev_wallet", "value": "5nFFCJPqPsNbvqJ8zTaarG7hf9Dh4R1RHVw2MifxHS59", "type": "string" },
+    { "key": "usdc_hash_in", "value": "2P3P7jzCEbFgqxzFtRyMwbBJzUxPwEvfu95v83FSipDcEF3mYV8kDPtHFrLiPiP68pXXooB6pEpRNYwL5T1RbCKW", "type": "string" },
+    { "key": "usdc_hash_out", "value": "4uXqnw5ZZ7npMTeEECTiwLsYvsKWYLW68C4hgjY2dziUNVrCohcpDbGCg8DTTuncuqYj3mpidNDedeWu14PXCvoG", "type": "string" },
+    { "key": "usdc_slot_in", "value": "481827371", "type": "string" },
+    { "key": "usdc_slot_out", "value": "481828815", "type": "string" },
+    { "key": "usdc_counterparty", "value": "H3sjyipQtXAJkvWNkXhDgped7k323kAba8QMwCLcV79w", "type": "string" },
     { "key": "dev_sig_out", "value": "25fs7RG8DeyAAHkNZd2Rr1hgTFnriKDtxPVxy1y5PJteDdH7HKQsSnkgMNeehtS2rDDjF8CbjLqLa11FcaVGHg4g", "type": "string" },
     { "key": "dev_sig_in", "value": "4asaG896YFy7xVWeTNF3uvgeAd1L5dNJzPh8uvuGoCCjsiiXeVVLozvawaiy2NEqZf1ug4kh9cAT1qDUSFrzAAhV", "type": "string" },
-    { "key": "dev_usdc_mint", "value": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", "type": "string" }
+    { "key": "dev_usdc_mint", "value": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", "type": "string" },
+    { "key": "out_slot", "value": "481713916", "type": "string" }
   ],
   "item": [
     {
-      "name": "1. Health & basics",
+      "name": "1. Health & gateway",
       "item": [
         {
           "name": "GET /health (cluster=devnet)",
@@ -29,11 +35,45 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": { "raw": "{{solana}}/stats", "host": ["{{solana}}"], "path": ["stats"] }
+            "url": { "raw": "{{solana}}/stats", "host": ["{{solana}}"], "path": ["stats"] },
+            "description": "Per-provider counters (requests / successes / rateLimited). Host only, key redacted."
           }
         },
         {
-          "name": "getSlot (devnet live chain)",
+          "name": "getHealth",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getHealth\",\n  \"params\": []\n}" }
+          }
+        },
+        {
+          "name": "getVersion",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getVersion\",\n  \"params\": []\n}" }
+          }
+        },
+        {
+          "name": "getGenesisHash (confirms devnet)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getGenesisHash\",\n  \"params\": []\n}" },
+            "description": "Devnet genesis = EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Network info",
+      "item": [
+        {
+          "name": "getSlot (live chain)",
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
@@ -42,19 +82,169 @@
           }
         },
         {
-          "name": "getBalance (wallet SOL balance)",
+          "name": "getBlockHeight",
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
-            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getBalance\",\n  \"params\": [\"{{dev_wallet}}\"]\n}" }
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getBlockHeight\",\n  \"params\": []\n}" }
+          }
+        },
+        {
+          "name": "getEpochInfo",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getEpochInfo\",\n  \"params\": []\n}" }
+          }
+        },
+        {
+          "name": "getEpochSchedule",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getEpochSchedule\",\n  \"params\": []\n}" }
+          }
+        },
+        {
+          "name": "getTransactionCount",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getTransactionCount\",\n  \"params\": []\n}" }
+          }
+        },
+        {
+          "name": "getInflationRate",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getInflationRate\",\n  \"params\": []\n}" }
+          }
+        },
+        {
+          "name": "getSupply",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getSupply\",\n  \"params\": [{ \"excludeNonCirculatingAccountsList\": true }]\n}" }
+          }
+        },
+        {
+          "name": "getFirstAvailableBlock",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getFirstAvailableBlock\",\n  \"params\": []\n}" }
+          }
+        },
+        {
+          "name": "getMinimumBalanceForRentExemption",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getMinimumBalanceForRentExemption\",\n  \"params\": [50]\n}" }
+          }
+        },
+        {
+          "name": "getRecentPrioritizationFees",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getRecentPrioritizationFees\",\n  \"params\": []\n}" }
+          }
+        },
+        {
+          "name": "getLatestBlockhash",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getLatestBlockhash\",\n  \"params\": []\n}" }
           }
         }
       ]
     },
     {
-      "name": "2. Trace by RAW RPC (works for SOL + any tx)",
+      "name": "3. Find USDC transfer (hash / address / block)",
       "item": [
+        {
+          "name": "by HASH: GET /tx/:hash (IN 20 USDC)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{solana}}/tx/{{usdc_hash_in}}", "host": ["{{solana}}"], "path": ["tx", "{{usdc_hash_in}}"] },
+            "description": "Look up ONE transaction by its hash and get its USDC transfer(s).\nResult transfer: from H3sjyipQ...V79w, to {{dev_wallet}}, amount 20 USDC, timestamp 1786094388 (2026-08-07T09:19:48Z), block 481827371.\nResponse: { signature, mint, found, matched, transfers:[ { from, to, amount, unit, price, valueUsd, block, slot, timestamp, time, signature } ] }"
+          }
+        },
+        {
+          "name": "by HASH: GET /tx/:hash (OUT 5 USDC)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{solana}}/tx/{{usdc_hash_out}}", "host": ["{{solana}}"], "path": ["tx", "{{usdc_hash_out}}"] },
+            "description": "from {{dev_wallet}}, to FEoa5Qr4...fXM, amount 5 USDC, timestamp 1786094917 (2026-08-07T09:28:37Z), block 481828815."
+          }
+        },
+        {
+          "name": "by ADDRESS: GET /address/:wallet (both USDC transfers)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{solana}}/address/{{dev_wallet}}?limit=50", "host": ["{{solana}}"], "path": ["address", "{{dev_wallet}}"], "query": [{ "key": "limit", "value": "50" }] },
+            "description": "All USDC transfers touching the wallet. Returns 2 (the IN 20 and OUT 5), each with direction, from, to, amount, timestamp, time, block, signature."
+          }
+        },
+        {
+          "name": "by BLOCK: GET /block/:slot (IN tx slot)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{solana}}/block/{{usdc_slot_in}}", "host": ["{{solana}}"], "path": ["block", "{{usdc_slot_in}}"] },
+            "description": "All USDC transfers in slot {{usdc_slot_in}} (the IN 20 USDC tx). Add ?address=<addr> to filter to one wallet."
+          }
+        },
+        {
+          "name": "by BLOCK: GET /block/:slot?address= (filter)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{solana}}/block/{{usdc_slot_out}}?address={{dev_wallet}}", "host": ["{{solana}}"], "path": ["block", "{{usdc_slot_out}}"], "query": [{ "key": "address", "value": "{{dev_wallet}}" }] },
+            "description": "USDC transfers in slot {{usdc_slot_out}} (OUT 5 USDC) touching the wallet only."
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Trace raw tx (SOL, non-USDC)",
+      "item": [
+        {
+          "name": "getBalance (wallet SOL)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getBalance\",\n  \"params\": [\"{{dev_wallet}}\"]\n}" },
+            "description": "Example wallet has ~4.9949 SOL."
+          }
+        },
+        {
+          "name": "getAccountInfo",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getAccountInfo\",\n  \"params\": [\"{{dev_wallet}}\", { \"encoding\": \"jsonParsed\" }]\n}" }
+          }
+        },
         {
           "name": "step 1: getSignaturesForAddress",
           "request": {
@@ -62,7 +252,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
             "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getSignaturesForAddress\",\n  \"params\": [\n    \"{{dev_wallet}}\",\n    { \"limit\": 10 }\n  ]\n}" },
-            "description": "Lists this wallet's recent transaction signatures. Copy a signature into the next request. For the example wallet you get 2 signatures ({{dev_sig_out}} and {{dev_sig_in}})."
+            "description": "Lists the wallet's signatures. Example wallet returns 2: {{dev_sig_out}} and {{dev_sig_in}}."
           }
         },
         {
@@ -72,7 +262,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
             "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getTransaction\",\n  \"params\": [\n    \"{{dev_sig_out}}\",\n    { \"encoding\": \"jsonParsed\", \"maxSupportedTransactionVersion\": 0 }\n  ]\n}" },
-            "description": "The wallet sending SOL out. Look at transaction.message.instructions[].parsed.info:\n  source      = {{dev_wallet}}\n  destination = 9hKtXHmXQBfw76uEAc8uSmEBKTCVLsbNqmjLuQxNJchE\n  lamports    = 5000000 (= 0.005 SOL)"
+            "description": "instructions[].parsed.info:\n  source      = {{dev_wallet}}\n  destination = 9hKtXHmXQBfw76uEAc8uSmEBKTCVLsbNqmjLuQxNJchE\n  lamports    = 5000000 (0.005 SOL)"
           }
         },
         {
@@ -82,41 +272,42 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
             "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getTransaction\",\n  \"params\": [\n    \"{{dev_sig_in}}\",\n    { \"encoding\": \"jsonParsed\", \"maxSupportedTransactionVersion\": 0 }\n  ]\n}" },
-            "description": "The wallet receiving SOL. instructions[].parsed.info:\n  source      = dev2JBjyB5CshoGsiJCwzdmJYiEUwAXMdqDR7txoFBJ\n  destination = {{dev_wallet}}\n  lamports    = 5000000000 (= 5 SOL)"
+            "description": "instructions[].parsed.info:\n  source      = dev2JBjyB5CshoGsiJCwzdmJYiEUwAXMdqDR7txoFBJ\n  destination = {{dev_wallet}}\n  lamports    = 5000000000 (5 SOL)"
           }
         },
         {
-          "name": "getSignatureStatuses (confirm a signature)",
+          "name": "getSignatureStatuses",
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
             "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getSignatureStatuses\",\n  \"params\": [\n    [\"{{dev_sig_out}}\"],\n    { \"searchTransactionHistory\": true }\n  ]\n}" }
           }
+        },
+        {
+          "name": "getBlock (details=none)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getBlock\",\n  \"params\": [\n    {{out_slot}},\n    { \"maxSupportedTransactionVersion\": 0, \"transactionDetails\": \"none\", \"rewards\": false }\n  ]\n}" },
+            "description": "Slot of the OUT tx. Note: public devnet prunes old blocks, so a much older slot may return -32001/-32004."
+          }
+        },
+        {
+          "name": "getBlockTime",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getBlockTime\",\n  \"params\": [{{out_slot}}]\n}" }
+          }
         }
       ]
     },
     {
-      "name": "3. USDC indexer (only if wallet moved devnet USDC)",
+      "name": "5. Tokens",
       "item": [
-        {
-          "name": "GET /address/:wallet (USDC transfers)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": { "raw": "{{solana}}/address/{{dev_wallet}}?limit=30", "host": ["{{solana}}"], "path": ["address", "{{dev_wallet}}"], "query": [{ "key": "limit", "value": "30" }] },
-            "description": "USDC-only. For the example wallet this returns transfers:[] because it only did SOL transfers, never held the devnet USDC mint. Use folder 2 for SOL. If your tx moved a different SPL token, set USDC_MINT to that mint and restart the devnet container."
-          }
-        },
-        {
-          "name": "GET /block/:slot (USDC transfers in a block)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": { "raw": "{{solana}}/block/481713916", "host": ["{{solana}}"], "path": ["block", "481713916"] },
-            "description": "USDC transfers in the slot of the OUT tx. Empty for this example (SOL, not USDC)."
-          }
-        },
         {
           "name": "getTokenAccountsByOwner (devnet USDC)",
           "request": {
@@ -124,7 +315,49 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
             "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getTokenAccountsByOwner\",\n  \"params\": [\n    \"{{dev_wallet}}\",\n    { \"mint\": \"{{dev_usdc_mint}}\" },\n    { \"encoding\": \"jsonParsed\" }\n  ]\n}" },
-            "description": "Shows the wallet's devnet-USDC token accounts. Empty value[] for this example wallet = it never held devnet USDC."
+            "description": "The wallet's devnet-USDC token account(s). This wallet now holds devnet USDC (net 20 in - 5 out = 15)."
+          }
+        },
+        {
+          "name": "getTokenSupply (devnet USDC)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getTokenSupply\",\n  \"params\": [\"{{dev_usdc_mint}}\"]\n}" }
+          }
+        },
+        {
+          "name": "getMultipleAccounts (wallet + mint)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getMultipleAccounts\",\n  \"params\": [\n    [\"{{dev_wallet}}\", \"{{dev_usdc_mint}}\"],\n    { \"encoding\": \"jsonParsed\" }\n  ]\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Error messages",
+      "item": [
+        {
+          "name": "getBlockTime - unavailable slot -> -32004",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "body": { "mode": "raw", "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 1,\n  \"method\": \"getBlockTime\",\n  \"params\": [99999999999]\n}" },
+            "description": "Returns the real error { code: -32004, message: \"Block not available for slot 99999999999\" }, not a masked -32000."
+          }
+        },
+        {
+          "name": "GET / (wrong method) -> 405",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{solana}}/", "host": ["{{solana}}"], "path": [""] },
+            "description": "Root only accepts POST. GET returns 405 { error: \"Use POST with a JSON-RPC body, or GET /health, GET /stats\" }."
           }
         }
       ]

@@ -131,6 +131,7 @@ export interface UsdcTransfer {
   decimals: number;
   signature?: string;
   slot?: number;
+  blockTime?: number | null; // unix seconds when the block was produced (null if unknown)
 }
 
 /**
@@ -142,7 +143,7 @@ export interface UsdcTransfer {
  */
 export function extractUsdcTransfers(
   deltas: UsdcDelta[],
-  ctx: { signature?: string; slot?: number } = {},
+  ctx: { signature?: string; slot?: number; blockTime?: number | null } = {},
 ): UsdcTransfer[] {
   const senders = deltas.filter((d) => d.deltaRaw < 0n && d.owner);
   const receivers = deltas.filter((d) => d.deltaRaw > 0n && d.owner);
@@ -160,6 +161,7 @@ export function extractUsdcTransfers(
     decimals: r.decimals,
     signature: ctx.signature,
     slot: ctx.slot,
+    blockTime: ctx.blockTime ?? null,
   }));
 }
 
