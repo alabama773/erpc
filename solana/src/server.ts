@@ -462,10 +462,14 @@ const server = createServer(async (req, res) => {
   }
 });
 
-// Attach the WebSocket failover proxy: clients can open a WS to this same
-// gateway (ws://host:PORT) for logsSubscribe/etc and get multi-provider
-// failover with transparent subscription-id remapping.
-attachWsProxy(server, providers);
+// The WebSocket failover proxy is OPT-IN: it only attaches when
+// ENABLE_WS_PROXY=true. When unset, the gateway is pure HTTP JSON-RPC failover
+// exactly as before - no WS upgrade handling, no upstream WS connections, zero
+// added behavior for HTTP-only users.
+const WS_PROXY_ENABLED = (process.env.ENABLE_WS_PROXY ?? "").trim().toLowerCase() === "true";
+if (WS_PROXY_ENABLED) {
+  attachWsProxy(server, providers);
+}
 
 server.listen(PORT, () => {
   console.error(`Solana failover gateway listening on http://localhost:${PORT}`);
@@ -477,5 +481,9 @@ server.listen(PORT, () => {
   console.error(`  GET  /block/<slot> -> all USDC transfers (from -> to) in a block`);
   console.error(`  GET  /address/<a>  -> recent USDC transfers touching a wallet`);
   console.error(`  GET  /tx/<hash>    -> USDC transfers in one transaction (by hash)`);
-  console.error(`  WS   ws://localhost:${PORT} -> Solana pub/sub with failover (logsSubscribe, ...)`);
+  if (WS_PROXY_ENABLED) {
+    console.error(`  WS   ws://localhost:${PORT} -> Solana pub/sub with failover (logsSubscribe, ...)`);
+  } else {
+    console.error(`  (WS proxy disabled; set ENABLE_WS_PROXY=true to enable Solana pub/sub failover)`);
+  }
 });
