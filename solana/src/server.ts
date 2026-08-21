@@ -22,6 +22,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { loadProviders, USDC_MINT, CLUSTER } from "./config.js";
 import { FailoverRpcClient, RpcBusinessError } from "./failover-client.js";
+import { attachWsProxy } from "./ws-proxy.js";
 import {
   extractUsdcDeltas,
   extractUsdcTransfers,
@@ -461,6 +462,11 @@ const server = createServer(async (req, res) => {
   }
 });
 
+// Attach the WebSocket failover proxy: clients can open a WS to this same
+// gateway (ws://host:PORT) for logsSubscribe/etc and get multi-provider
+// failover with transparent subscription-id remapping.
+attachWsProxy(server, providers);
+
 server.listen(PORT, () => {
   console.error(`Solana failover gateway listening on http://localhost:${PORT}`);
   console.error(`Cluster: ${CLUSTER}  |  USDC mint: ${USDC_MINT}`);
@@ -471,4 +477,5 @@ server.listen(PORT, () => {
   console.error(`  GET  /block/<slot> -> all USDC transfers (from -> to) in a block`);
   console.error(`  GET  /address/<a>  -> recent USDC transfers touching a wallet`);
   console.error(`  GET  /tx/<hash>    -> USDC transfers in one transaction (by hash)`);
+  console.error(`  WS   ws://localhost:${PORT} -> Solana pub/sub with failover (logsSubscribe, ...)`);
 });
