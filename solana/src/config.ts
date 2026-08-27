@@ -47,8 +47,13 @@ export function loadProviders(): ProviderConfig[] {
   const candidates: Array<{ key: string; name: string; priority: number }> =
     CLUSTER === "devnet"
       ? [
-          { key: "HELIUS_DEVNET_RPC_URL", name: "helius-devnet", priority: 1 },
-          { key: "SOLANA_DEVNET_RPC_URL", name: "solana-devnet", priority: 2 },
+          { key: "HELIUS_DEVNET_RPC_URL",    name: "helius-devnet",    priority: 1 },
+          { key: "QUICKNODE_DEVNET_RPC_URL", name: "quicknode-devnet", priority: 2 },
+          { key: "ALCHEMY_DEVNET_RPC_URL",   name: "alchemy-devnet",   priority: 3 },
+          { key: "ANKR_DEVNET_RPC_URL",      name: "ankr-devnet",      priority: 4 },
+          // Public devnet endpoint stays at priority 99 (see the fallback
+          // block below) so it is the last resort - it 429s under any real load.
+          { key: "SOLANA_DEVNET_RPC_URL",    name: "solana-devnet",    priority: 99 },
         ]
       : [
           { key: "HELIUS_RPC_URL", name: "helius", priority: 1 },
